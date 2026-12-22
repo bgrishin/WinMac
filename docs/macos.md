@@ -681,6 +681,12 @@ With the patch, a failed address asks `mach_vm_region` for the mapping in the wa
 
 `WINMAC_WINE_ADDR=1` (off by default, not measured on a Mac) avoids those scans on an unpatched Wine as well: under Wine `xmem::low_guards` leaves 2.75 GiB of bottom-up slack below 4 GiB (keeping the top ~1 GiB below 4 GiB reserved for 32-bit `XMemVirtualAlloc` requests; `WINMAC_LOW_GUARDS=0` disables the low-address guards), and DirectStorage's whole-section and fallback `xmem` views ask for addresses at or above 2 TiB through `MapViewOfFile3`.
 
+### `winemac-display-change-no-wait.patch`: coming back to the game does not freeze it
+
+Each time a Wine process becomes the active app, `winemac.drv` makes up a "displays changed" event. Whichever thread looks for driver events next handles it (`GetAsyncKeyState` looks for them too): it reads all displays and their modes again and sends `WM_DISPLAYCHANGE` to the desktop window, which belongs to `explorer.exe`, and waits for the answer without a limit. WinMac's input thread calls `GetAsyncKeyState` with its input lock held, so the title's rumble call waited for that lock and the title's main thread for the rumble. The picture stood still for 3 to 50 s with CPU and GPU idle, 3 to 16 s after a return from other apps.
+
+With the patch the desktop window is told without waiting for its answer, and an activation with the same displays, places and modes as the last one sends nothing. A real change is still sent, and `explorer.exe` gets macOS's own notification of it as before.
+
 ### `coreaudio-follow-default-output.patch`: sound follows the default output
 
 CrossOver's `winecoreaudio.drv` opens each playback stream on the output device that was the default when the stream started (`kAudioUnitSubType_HALOutput` pinned to that `AudioDeviceID`). Plugging in or taking out EarPods, connecting AirPods, or picking another output in Control Center then leaves the title playing to the old device, or to none, until it is restarted. With the patch a playback stream opened on the default device uses `kAudioUnitSubType_DefaultOutput`, which CoreAudio moves to the new default device and resamples on its own; the stream's latency, stream and volume queries ask the unit which device it is on now. `WINMAC_AUDIO_FOLLOW_DEFAULT=0` gives the pinned behaviour back.
